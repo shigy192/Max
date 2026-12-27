@@ -106,7 +106,7 @@ jobs:
           test -f "$app/Info.plist"
           exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")
           test -f "$app/$exe"
-          xcrun lipo -verify_arch arm64 "$app/$exe"
+          xcrun lipo "$app/$exe" -verify_arch arm64
           [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" == "ua.maxbuild.native" ]]
           [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$app/Info.plist")" == "iPhoneOS" ]]
           test ! -e "$app/embedded.mobileprovision"
