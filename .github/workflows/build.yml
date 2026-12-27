@@ -24,23 +24,64 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/maxbuild-logs"
-          # iPhone-friendly option: keep the source ZIP at repository root.
-          # Prefer the ZIP when present, to avoid accidentally building older files.
-          if [[ -f "$GITHUB_WORKSPACE/MAX-BUILD-Native-V2.0-Preview1" ]]; then
-            mkdir -p "$RUNNER_TEMP/maxbuild-source"
-            ditto -x -k "$GITHUB_WORKSPACE/MAX-BUILD-Native-V2.0-Preview1" "$RUNNER_TEMP/maxbuild-source"
-            root="$RUNNER_TEMP/maxbuild-source/MAX-BUILD-Native"
-          elif [[ -d "$GITHUB_WORKSPACE/MAXBUILD.xcodeproj" ]]; then
-            root="$GITHUB_WORKSPACE"
-          elif [[ -d "$GITHUB_WORKSPACE/MAX-BUILD-Native/MAXBUILD.xcodeproj" ]]; then
-            root="$GITHUB_WORKSPACE/MAX-BUILD-Native"
-          else
-            echo "::error::Upload MAX-BUILD-Native-V2.0-Preview1 or the extracted Xcode project."
-            exit 1
-          fi
+          # Choose the actual V2.0 project by contents, not only its filename.
+          python3 - <<'PYLOC'
+          from pathlib import Path, PurePosixPath
+          import hashlib, os, re, stat, sys, zipfile
+          repo = Path(os.environ["GITHUB_WORKSPACE"])
+          stage = Path(os.environ["RUNNER_TEMP"]) / "maxbuild-source"
+          pbx = "MAXBUILD.xcodeproj/project.pbxproj"
+          scheme = "MAXBUILD.xcodeproj/xcshareddata/xcschemes/MAXBUILD.xcscheme"
+          required = [pbx, scheme, "MAXBUILD/PlanUI.swift", "MAXBUILD/MaterialsCalc.swift", "Scripts/verify.py"]
+          prefixes = ("MAX-BUILD-Native/", "")
+          def is_v2(raw):
+              return re.search(r'"?MARKETING_VERSION"?\s*=\s*"?2\.0"?\s*;', raw.decode("utf-8", "replace")) is not None
+          matches = []
+          for path in sorted(repo.iterdir()):
+              if not path.is_file() or not zipfile.is_zipfile(path):
+                  continue
+              try:
+                  with zipfile.ZipFile(path) as archive:
+                      names = set(archive.namelist())
+                      for prefix in prefixes:
+                          if all(prefix + f in names for f in required) and is_v2(archive.read(prefix + pbx)):
+                              matches.append((path, prefix))
+                              break
+              except (OSError, zipfile.BadZipFile, RuntimeError) as error:
+                  print(f"Skipping {path.name!r}: {error}")
+          if matches:
+              exact = [item for item in matches if item[0].name == "MAX-BUILD-Native-V2.0-Preview1.zip"]
+              if exact:
+                  selected = exact[0]
+              elif len({hashlib.sha256(p.read_bytes()).hexdigest() for p, _ in matches}) == 1:
+                  selected = matches[0]
+              else:
+                  sys.exit("::error::Multiple different V2.0 archives found. Keep only the desired archive or name it MAX-BUILD-Native-V2.0-Preview1.zip.")
+              path, prefix = selected
+              stage.mkdir(parents=True, exist_ok=True)
+              with zipfile.ZipFile(path) as archive:
+                  for m in archive.infolist():
+                      parts = PurePosixPath(m.filename).parts
+                      if not parts or m.filename.startswith("/") or ".." in parts or stat.S_ISLNK(m.external_attr >> 16):
+                          sys.exit("::error::Unexpected unsafe archive entry.")
+                  archive.extractall(stage)
+              root = stage / prefix
+              print("Selected V2.0 ZIP:", path.name)
+          else:
+              roots = [repo, repo / "MAX-BUILD-Native"]
+              valid = [d for d in roots if all((d / f).is_file() for f in required) and is_v2((d / pbx).read_bytes())]
+              if len(valid) != 1:
+                  print("Repository root files:", ", ".join(p.name for p in sorted(repo.iterdir()) if not p.name.startswith(".")))
+                  sys.exit("::error::V2.0 source not found. Upload MAX-BUILD-Native-V2.0-Preview1.zip to the root of main (not a folder or only the YAML file).")
+              root = valid[0]
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              env.write(f"PROJECT_ROOT={root.resolve()}\n")
+          PYLOC
+          # GITHUB_ENV takes effect only in later steps; read it here for preflight.
+          root="$(sed -n 's/^PROJECT_ROOT=//p' "$GITHUB_ENV" | tail -1)"
+          echo "Using Xcode project: $root"
           test -f "$root/MAXBUILD.xcodeproj/project.pbxproj"
           test -f "$root/MAXBUILD.xcodeproj/xcshareddata/xcschemes/MAXBUILD.xcscheme"
-          echo "PROJECT_ROOT=$root" >> "$GITHUB_ENV"
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
           python3 "$root/Scripts/verify.py"
