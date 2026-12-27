@@ -26,16 +26,16 @@ jobs:
           mkdir -p "$RUNNER_TEMP/maxbuild-logs"
           # iPhone-friendly option: keep the source ZIP at repository root.
           # Prefer the ZIP when present, to avoid accidentally building older files.
-          if [[ -f "$GITHUB_WORKSPACE/MAX-BUILD-Native-V1.0-CI.zip" ]]; then
+          if [[ -f "$GITHUB_WORKSPACE/MAX-BUILD-Native-V2.0-Preview1" ]]; then
             mkdir -p "$RUNNER_TEMP/maxbuild-source"
-            ditto -x -k "$GITHUB_WORKSPACE/MAX-BUILD-Native-V1.0-CI.zip" "$RUNNER_TEMP/maxbuild-source"
+            ditto -x -k "$GITHUB_WORKSPACE/MAX-BUILD-Native-V2.0-Preview1" "$RUNNER_TEMP/maxbuild-source"
             root="$RUNNER_TEMP/maxbuild-source/MAX-BUILD-Native"
           elif [[ -d "$GITHUB_WORKSPACE/MAXBUILD.xcodeproj" ]]; then
             root="$GITHUB_WORKSPACE"
           elif [[ -d "$GITHUB_WORKSPACE/MAX-BUILD-Native/MAXBUILD.xcodeproj" ]]; then
             root="$GITHUB_WORKSPACE/MAX-BUILD-Native"
           else
-            echo "::error::Upload MAX-BUILD-Native-V1.0-CI.zip or the extracted Xcode project."
+            echo "::error::Upload MAX-BUILD-Native-V2.0-Preview1 or the extracted Xcode project."
             exit 1
           fi
           test -f "$root/MAXBUILD.xcodeproj/project.pbxproj"
