@@ -7,9 +7,11 @@ on:
         description: "macOS runner"
         type: choice
         options:
+          - macos-15-intel
+          - macos-26-intel
           - macos-15
           - macos-latest
-        default: macos-15
+        default: macos-15-intel
 
 permissions:
   contents: read
